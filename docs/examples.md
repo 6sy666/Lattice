@@ -1,5 +1,8 @@
 # Examples
 
+Try the [wine notebook in Colab](https://colab.research.google.com/github/hachure-ai/Lattice/blob/main/examples/quickstart.ipynb)
+to explore class probabilities and prediction intervals on CPU.
+
 The repository ships eight runnable scripts. Each one is short, self-contained and
 runs on CPU with the default checkpoint, so they double as smoke tests.
 

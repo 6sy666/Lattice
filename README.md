@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://colab.research.google.com/github/hachure-ai/Lattice/blob/main/examples/quickstart.ipynb"><img src="https://img.shields.io/badge/Try_in_Colab-374151?logo=googlecolab&amp;logoColor=F9AB00" alt="Try in Colab"></a>
+</p>
+
+<p align="center">
   <a href="https://huggingface.co/spaces/hachure-ai/lattice-tabular-prediction"><strong>Live demo</strong></a> &nbsp; · &nbsp;
   <a href="https://hachure-lattice.readthedocs.io/en/latest/"><strong>Documentation</strong></a> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
@@ -30,6 +34,9 @@ values. The pretrained weights stay fixed during prediction.
 | Predict several targets together | [Lattice-MT](https://github.com/hachure-ai/Lattice-MT) | Multiple classification and regression targets on the same table |
 
 ## Quick start
+
+In the [interactive notebook](examples/quickstart.ipynb), classify wines by cultivar,
+then hide a measurement and check how often its prediction interval contains the true value.
 
 Install [`hachure-lattice`](https://pypi.org/project/hachure-lattice/) with Python 3.10+ and PyTorch 2.9+.
 You can run these examples on CPU or CUDA, or [try a dataset in the browser](https://huggingface.co/spaces/hachure-ai/lattice-tabular-prediction).

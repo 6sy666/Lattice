@@ -27,6 +27,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `prediction.ordinal` | `OrdinalClassifier` | Cumulative ordinal classification for ordered labels |
 | `prediction.multilabel` | `MultilabelClassifier` | Independent binary models for non-exclusive labels |
 | `prediction.multioutput` | `MultiTargetRegressor` | Multi-target regression with marginal quantiles per target |
+| `prediction.multi_target_classifier` | `MultiTargetClassifier` | Independent multiclass targets with separate probability columns |
 | `prediction.survival` | `DiscreteTimeSurvival` | Discrete-time survival prediction with right censoring |
 | `prediction.counts` | `CountRegressor` | Exposure-aware nonnegative integer counts with discrete intervals |
 | `prediction.anomaly` | `ConditionalAnomalyDetector` | Conditional outlier scores for numeric tables |

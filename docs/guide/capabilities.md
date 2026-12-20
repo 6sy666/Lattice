@@ -36,6 +36,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | Module | Entry points | What it gives you |
 | --- | --- | --- |
 | `decisions.calibration` | `TemperatureScaledClassifier` | Post-hoc probability calibration |
+| `decisions.probability_calibration` | `ProbabilityCalibrator` | Fit temperature or binary Platt scaling directly on held-out probabilities |
 | `decisions.abstention` | `calibrate_abstention`, `CalibratedAbstention`, `SelectivePredictions` | A calibrated reject option with coverage/risk trade-offs |
 | `decisions.decision` | `BinaryDecisionThreshold` | Opt-in decision thresholds on fitted probabilities |
 | `decisions.costs` | `CostSensitiveDecision` | Cost-sensitive labels from classifier probabilities |

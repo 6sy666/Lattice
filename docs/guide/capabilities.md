@@ -69,6 +69,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `context.rolling` | `RollingContextClassifier`, `RollingContextRegressor` | Bounded recent window with incremental updates |
 | `context.sampling` | `ConditionalTabularSampler` | Autoregressive sampling of numeric tables |
 | `context.impute` | `LatticeImputer` | Conditional imputation for numeric and categorical columns |
+| `context.conditional` | `ConditionalPredictor` | Fit a reusable column predictor from observed training targets |
 
 ## Data
 

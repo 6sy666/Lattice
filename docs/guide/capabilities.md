@@ -95,6 +95,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `evaluate.slices` | `evaluate_slices`, `SliceReport`, `SliceMetrics` | Overall and per-slice metrics for existing predictions |
 | `evaluate.model_comparison` | `paired_bootstrap_comparison`, `PairedModelComparison` | Paired bootstrap intervals for score differences |
 | `evaluate.backtest` | `rolling_origin_backtest`, `RollingBacktest` | Rolling-origin evaluation for multi-step forecasts |
+| `evaluate.oof` | `oof_predict`, `OOFResult` | Held-out probabilities or point predictions in original row order |
 | `evaluate.forecast` | `LatticeForecaster` | Direct multi-step forecasting |
 | `evaluate.feature_selection` | `select_feature_groups`, `FeatureSelectionResult` | Grouped backward selection with cross-validation |
 | `evaluate.ranking` | `PairwiseRanker` | Pairwise learning to rank on fitted scores |

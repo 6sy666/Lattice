@@ -110,6 +110,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | Module | Entry points | What it gives you |
 | --- | --- | --- |
 | `ensemble.ensembles` | `FittedClassifierEnsemble`, `FittedRegressorEnsemble` | Weighted combinations of already-fitted predictors |
+| `ensemble.adaptive` | `predict_adaptive`, `AdaptivePrediction` | Run additional predictors only on rows selected by first-stage disagreement |
 | `ensemble.ensemble_members` | `predict_ensemble_members`, `ClassifierMemberPredictions` | Per-member predictions and disagreement |
 | `ensemble.disagreement` | `predict_disagreement`, `EnsembleDisagreement` | Weighted Jensen-Shannon divergence or standard deviation across fitted models |
 | `ensemble.ensemble_weights` | `learn_ensemble_weights`, `EnsembleWeights` | Weights learned from held-out predictions |

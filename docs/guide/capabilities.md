@@ -93,6 +93,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | Module | Entry points | What it gives you |
 | --- | --- | --- |
 | `evaluate.metrics` | `quantile_metrics`, `interval_metrics`, `QuantileMetrics`, `IntervalMetrics` | Quantile and interval scoring |
+| `evaluate.uncertainty_report` | `uncertainty_report`, `UncertaintyReport` | Reliability and empirical coverage grouped by set size or interval width |
 | `evaluate.slices` | `evaluate_slices`, `SliceReport`, `SliceMetrics` | Overall and per-slice metrics for existing predictions |
 | `evaluate.label_quality` | `label_quality`, `LabelQuality` | Rank suspected label errors from held-out classification or regression predictions |
 | `evaluate.model_comparison` | `paired_bootstrap_comparison`, `PairedModelComparison` | Paired bootstrap intervals for score differences |

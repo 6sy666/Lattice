@@ -63,6 +63,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `context.coreset` | `select_representative_context`, `ContextCoreset` | Representative labeled rows from numeric embeddings |
 | `context.weighted_context` | `fit_weighted_context`, `weighted_context_indices` | Approximate sample weighting through replicated rows |
 | `context.rolling` | `RollingContextClassifier`, `RollingContextRegressor` | Bounded recent window with incremental updates |
+| `context.tabebm` | `TabEBM` | Class-conditional numerical sampling using input gradients of a frozen checkpoint |
 | `context.sampling` | `ConditionalTabularSampler` | Autoregressive sampling of numeric tables |
 | `context.impute` | `LatticeImputer` | Conditional imputation for numeric and categorical columns |
 

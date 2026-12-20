@@ -61,6 +61,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `context.context` | `select_context_indices`, `ContextBudgetClassifier`, `ContextBudgetRegressor` | Fixed-size context selection under a budget |
 | `context.retrieval` | `LocalContextClassifier`, `LocalContextRegressor` | Nearest-neighbor context selection per query |
 | `context.coreset` | `select_representative_context`, `ContextCoreset` | Representative labeled rows from numeric embeddings |
+| `context.kmeans_context` | `select_kmeans_context` | Cluster training rows with optional per-class quotas |
 | `context.weighted_context` | `fit_weighted_context`, `weighted_context_indices` | Approximate sample weighting through replicated rows |
 | `context.rolling` | `RollingContextClassifier`, `RollingContextRegressor` | Bounded recent window with incremental updates |
 | `context.sampling` | `ConditionalTabularSampler` | Autoregressive sampling of numeric tables |

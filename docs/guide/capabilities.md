@@ -94,6 +94,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | --- | --- | --- |
 | `evaluate.metrics` | `quantile_metrics`, `interval_metrics`, `QuantileMetrics`, `IntervalMetrics` | Quantile and interval scoring |
 | `evaluate.slices` | `evaluate_slices`, `SliceReport`, `SliceMetrics` | Overall and per-slice metrics for existing predictions |
+| `evaluate.label_quality` | `label_quality`, `LabelQuality` | Rank suspected label errors from held-out classification or regression predictions |
 | `evaluate.model_comparison` | `paired_bootstrap_comparison`, `PairedModelComparison` | Paired bootstrap intervals for score differences |
 | `evaluate.backtest` | `rolling_origin_backtest`, `RollingBacktest` | Rolling-origin evaluation for multi-step forecasts |
 | `evaluate.oof` | `oof_predict`, `OOFResult` | Held-out probabilities or point predictions in original row order |

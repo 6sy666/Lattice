@@ -60,6 +60,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | Module | Entry points | What it gives you |
 | --- | --- | --- |
 | `context.context` | `select_context_indices`, `ContextBudgetClassifier`, `ContextBudgetRegressor` | Fixed-size context selection under a budget |
+| `context.quantile_context` | `select_quantile_context` | Sample regression support across target quantile bins |
 | `context.retrieval` | `LocalContextClassifier`, `LocalContextRegressor` | Nearest-neighbor context selection per query |
 | `context.coreset` | `select_representative_context`, `ContextCoreset` | Representative labeled rows from numeric embeddings |
 | `context.weighted_context` | `fit_weighted_context`, `weighted_context_indices` | Approximate sample weighting through replicated rows |

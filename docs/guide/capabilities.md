@@ -108,6 +108,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `ensemble.ensembles` | `FittedClassifierEnsemble`, `FittedRegressorEnsemble` | Weighted combinations of already-fitted predictors |
 | `ensemble.ensemble_members` | `predict_ensemble_members`, `ClassifierMemberPredictions` | Per-member predictions and disagreement |
 | `ensemble.ensemble_weights` | `learn_ensemble_weights`, `EnsembleWeights` | Weights learned from held-out predictions |
+| `ensemble.oof_ensemble` | `fit_oof_ensemble`, `OOFEnsemble` | Learn weights on shared folds and refit a deployable ensemble |
 
 ## Where to go next
 

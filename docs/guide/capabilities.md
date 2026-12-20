@@ -64,6 +64,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `context.weighted_context` | `fit_weighted_context`, `weighted_context_indices` | Approximate sample weighting through replicated rows |
 | `context.rolling` | `RollingContextClassifier`, `RollingContextRegressor` | Bounded recent window with incremental updates |
 | `context.sampling` | `ConditionalTabularSampler` | Autoregressive sampling of numeric tables |
+| `context.mixed_sampling` | `MixedTabularSampler` | Generate mixed tables with conditional class probabilities and quantiles |
 | `context.impute` | `LatticeImputer` | Conditional imputation for numeric and categorical columns |
 
 ## Data

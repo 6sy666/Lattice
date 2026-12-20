@@ -62,6 +62,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `context.retrieval` | `LocalContextClassifier`, `LocalContextRegressor` | Nearest-neighbor context selection per query |
 | `context.coreset` | `select_representative_context`, `ContextCoreset` | Representative labeled rows from numeric embeddings |
 | `context.weighted_context` | `fit_weighted_context`, `weighted_context_indices` | Approximate sample weighting through replicated rows |
+| `context.sample_imputation` | `sample_imputation` | Sample missing cells from fitted class probabilities and numerical distributions |
 | `context.rolling` | `RollingContextClassifier`, `RollingContextRegressor` | Bounded recent window with incremental updates |
 | `context.sampling` | `ConditionalTabularSampler` | Autoregressive sampling of numeric tables |
 | `context.impute` | `LatticeImputer` | Conditional imputation for numeric and categorical columns |

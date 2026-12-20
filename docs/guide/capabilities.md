@@ -30,6 +30,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `prediction.survival` | `DiscreteTimeSurvival` | Discrete-time survival prediction with right censoring |
 | `prediction.counts` | `CountRegressor` | Exposure-aware nonnegative integer counts with discrete intervals |
 | `prediction.anomaly` | `ConditionalAnomalyDetector` | Conditional outlier scores for numeric tables |
+| `prediction.mixed_anomaly` | `MixedAnomalyDetector` | Rank complete mixed rows by conditional log density across column orders |
 
 ## Decisions
 

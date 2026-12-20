@@ -87,6 +87,7 @@ Lattice estimators, and none of them changes the core prediction path.
 | `adapt.self_training` | `fit_self_training`, `SelfTrainingResult`, `PseudoLabelRound` | Validation-aware pseudo-labeling rounds |
 | `adapt.finetuning` | `finetune_classifier`, `finetune_regressor`, `FineTuningResult` | Episodic fine-tuning of released checkpoints |
 | `adapt.distillation` | `distill_classifier`, `distill_regressor`, `DistilledClassifier` | Standalone scikit-learn students trained on Lattice predictions |
+| `adapt.soft_targets` | `distill_predictions` | Train a standalone student using blended labels and cached teacher predictions |
 | `adapt.label_shift` | `LabelShiftClassifier` | New class priors from an unlabeled target sample |
 | `adapt.target_transform` | `TargetTransformedRegressor` | Monotone target transformations for quantiles |
 | `adapt.monotonic` | `MonotonePredictor`, `MonotoneConstraint` | Monotonic constraints on a fitted scalar predictor |

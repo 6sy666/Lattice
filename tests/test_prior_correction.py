@@ -260,3 +260,177 @@ def test_real_context_with_large_integer_labels_and_aliases():
     model = PriorCorrectionClassifier(DummyClassifier(), BalancedContext(6)).fit(X, labels)
     np.testing.assert_array_equal(model.classes_, [2**54, 2**54 + 1])
     np.testing.assert_array_equal(model.predict(X[:1]), [2**54 + 1])
+
+
+@pytest.mark.parametrize("field", ["labels", "groups"])
+def test_oof_rejects_hidden_metadata_before_conversion(field):
+    labels = np.ma.array(y, mask=False)
+    groups = np.ma.array(np.arange(len(y)), mask=False)
+    (labels if field == "labels" else groups).mask[0] = True
+    with pytest.raises(ValueError, match="Masked"):
+        oof_predict(PriorCorrectionClassifier(DummyClassifier()), X, labels, cv=2, groups=groups)
+
+
+def test_pipeline_cannot_change_the_context_after_draw():
+    class Subset(Recorder):
+        def fit(self, X, y):
+            self.context_indices_ = np.arange(len(y) - 1)
+            return super().fit(X[:-1], y[:-1])
+
+    estimator = make_pipeline(StandardScaler(), Subset())
+    with pytest.raises(ValueError, match="sampled context"):
+        PriorCorrectionClassifier(estimator, BalancedContext(12)).fit(X, y)
+
+
+def test_hidden_validation_after_synthesis():
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    estimator = GradientBoostingClassifier(n_estimators=2, n_iter_no_change=2, validation_fraction=.34)
+    model = PriorCorrectionClassifier(estimator, BalancedContext(12), oversampling="smote")
+    with pytest.raises(ValueError, match="training fold"):
+        model.fit(X, y)
+    # With enough real examples there are no shared synthetic neighbors.
+    model.set_params(context_selector=BalancedContext(6)).fit(X, y)
+    assert model.n_synthetic_ == 0
+
+
+@pytest.mark.parametrize("estimator", [
+    ContextBudgetClassifier(Recorder(), max_rows=12, sampling="balanced"),
+    PriorCorrectionClassifier(Recorder(), BalancedContext(12)),
+])
+def test_query_schema_and_paired_index(estimator):
+    table = pd.DataFrame(X, columns=["east", "west"])
+    model = clone(estimator).fit(table, y)
+    with pytest.raises(ValueError, match="columns"):
+        model.predict_proba(table[["west", "east"]])
+    with pytest.raises(ValueError, match="features"):
+        model.predict_proba(X[:, :1])
+    with pytest.raises(ValueError, match="Masked"):
+        model.predict_proba(np.ma.masked_all((2, 2)))
+    table.index = np.zeros(len(y), dtype=int)
+    with pytest.raises(ValueError, match="unique"):
+        model.fit(table, pd.Series(y[::-1], index=table.index))
+
+
+def test_large_category_ids_are_lossless():
+    pytest.importorskip("imblearn")
+    codes = np.arange(len(y), dtype=np.int64) + 2**54
+    data = np.column_stack([codes, X[:, 0]])
+    model = PriorCorrectionClassifier(
+        Recorder(), BalancedContext(12), oversampling="smote", categorical_indices=[0],
+    ).fit(data, y)
+    values = [int(v) for v in model.estimator_.X_[:, 0]]
+    assert values[:9] == codes[model.context_indices_].tolist()
+    assert set(values[9:]) <= set(codes[:3].tolist())
+
+
+def test_reject_unsafe_numeric_synthesis():
+    pytest.importorskip("imblearn")
+    model = PriorCorrectionClassifier(Recorder(), BalancedContext(12), oversampling="smote")
+    with pytest.raises(ValueError, match="precision"):
+        model.fit(X + 2**54, y)
+    with pytest.raises(ValueError, match="complex"):
+        model.fit(X.astype(complex) + 1j, y)
+
+
+def test_native_inferred_categories_are_frozen_before_interpolation():
+    pytest.importorskip("imblearn")
+    from lattice import LatticeClassifier
+
+    class CaptureLattice(LatticeClassifier):
+        def fit(self, X, y):
+            self.X_ = X
+            self.classes_ = np.unique(y)
+            return self
+
+    rng = np.random.RandomState(37)
+    data = np.column_stack([np.arange(500) % 2, rng.randn(500, 10)])
+    labels = np.arange(len(data)) < 40
+    model = PriorCorrectionClassifier(CaptureLattice(), BalancedContext(400), oversampling="smote").fit(data, labels)
+    assert model.estimator_.categorical_indices == [0]
+    assert set(model.estimator_.X_[:, 0]) == {0, 1}
+
+
+def test_actual_fold_context_matches_training_only_replay():
+    pytest.importorskip("imblearn")
+    from sklearn.model_selection import GroupKFold
+
+    captured = []
+
+    class RecordFit(Recorder):
+        def fit(self, X, y):
+            captured.append((X.copy(), y.copy()))
+            return super().fit(X, y)
+
+    groups = np.repeat(np.arange(6), 10)
+    labels = np.tile([0] * 9 + [1], 6)
+    frame = pd.DataFrame({"id": np.arange(60), "category": pd.Categorical(groups)})
+    wrapper = PriorCorrectionClassifier(RecordFit(), BalancedContext(24), oversampling="smote")
+    oof_predict(wrapper, frame, labels, groups=groups, cv=3)
+    assert len(captured) == 3
+    for (train, valid), (support, target) in zip(GroupKFold(3).split(frame, labels, groups), captured):
+        assert set(support.category.cat.categories).isdisjoint(groups[valid])
+        replay = clone(wrapper).set_params(estimator=Recorder()).fit(frame.iloc[train], labels[train])
+        pd.testing.assert_frame_equal(replay.estimator_.X_, support)
+        np.testing.assert_array_equal(replay.estimator_.y_, target)
+        assert replay.n_synthetic_ == 8
+
+
+def test_synthetic_rows_are_excluded_from_internal_scoring():
+    from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+
+    model = PriorCorrectionClassifier(
+        RandomForestClassifier(oob_score=True), BalancedContext(12), oversampling="smote",
+    )
+    with pytest.raises(ValueError, match="internal validation"):
+        model.fit(X, y)
+    model.set_params(estimator=HistGradientBoostingClassifier(max_iter=1))
+    large = np.arange(10002)
+    with pytest.raises(ValueError, match="internal validation"):
+        model.set_params(context_selector=BalancedContext(len(large))).fit(large[:, None], large < 5)
+    pytest.importorskip("imblearn")
+    model.set_params(context_selector=BalancedContext(12)).fit(X, y)
+    assert not model.estimator_.do_early_stopping_
+
+
+@pytest.mark.parametrize("indices", [0, "01", np.ma.array([0, 1], mask=[False, True])])
+def test_ambiguous_category_positions(indices):
+    with pytest.raises(ValueError, match="categorical_indices"):
+        PriorCorrectionClassifier(Recorder(), categorical_indices=indices).fit(X, y)
+
+
+@pytest.mark.parametrize("corruption", ["category", "label", "nonfinite"])
+def test_bad_sampler_output_never_reaches_estimator(monkeypatch, corruption):
+    sampler = pytest.importorskip("imblearn.over_sampling").SMOTENC
+    original = sampler.fit_resample
+
+    def corrupt(self, X, y):
+        values, labels = original(self, X, y)
+        if corruption == "category":
+            values[-1, 0] = .5
+        elif corruption == "nonfinite":
+            values[-1, 1] = np.nan
+        else:
+            labels[0], labels[4] = labels[4], labels[0]
+        return values, labels
+
+    monkeypatch.setattr(sampler, "fit_resample", corrupt)
+    model = PriorCorrectionClassifier(
+        Recorder(), BalancedContext(12), oversampling="smote", categorical_indices=[0],
+    )
+    with pytest.raises(ValueError, match="synthetic rows|invalid category"):
+        model.fit(X, y)
+    assert not hasattr(model, "estimator_")
+
+
+def test_grouped_singleton_cannot_borrow_neighbors_from_held_out_rows():
+    # Four rare labels overall, but removing group 2 leaves only one.
+    groups = np.repeat([0, 1, 2], 8)
+    labels = np.zeros(len(groups), dtype=int)
+    labels[[0, 16, 17, 18]] = 1
+    model = PriorCorrectionClassifier(DummyClassifier(), BalancedContext(12), oversampling="smote")
+    with pytest.raises(ValueError, match="at least two real"):
+        oof_predict(model, X, labels, groups=groups, cv=3, refit=True)
+    assert not hasattr(model, "estimator_")
+    result = oof_predict(model.set_params(oversampling=None), X, labels, groups=groups, cv=3)
+    np.testing.assert_allclose(result.predictions[groups == 2, 1], 1 / 16)

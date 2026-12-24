@@ -13,6 +13,8 @@ from sklearn.preprocessing import StandardScaler
 def _categorical_mask(X, indices):
     if indices is None:
         return None
+    if np.ma.is_masked(indices) or isinstance(indices, (str, bytes)) or not hasattr(indices, "__iter__"):
+        raise ValueError("categorical_indices must be a sequence of column positions.")
     indices = list(indices)
     if any(
         isinstance(i, bool) or not isinstance(i, Integral) or not 0 <= i < X.shape[1]
@@ -26,8 +28,6 @@ def _augment(X, ids, quota, *, categorical, k_neighbors, random_state):
     """Append synthetic rows after the original, unscaled support."""
     counts = np.bincount(ids)
     missing = np.flatnonzero(counts < quota)
-    if not len(missing):
-        return X, ids
     if np.min(counts[missing]) < 2:
         raise ValueError("SMOTE requires at least two real rows in each oversampled class.")
 
@@ -41,6 +41,8 @@ def _augment(X, ids, quota, *, categorical, k_neighbors, random_state):
     frame = X if named else pd.DataFrame(X).infer_objects()
     if frame.isna().any().any():
         raise ValueError("Impute missing values within each training fold before SMOTE.")
+    if any(dtype.kind == "c" for dtype in frame.dtypes):
+        raise ValueError("SMOTE does not support complex features.")
     if categorical is None:
         categorical = np.array([dtype.kind not in "iuf" for dtype in frame.dtypes])
     numeric = ~categorical
@@ -49,9 +51,15 @@ def _augment(X, ids, quota, *, categorical, k_neighbors, random_state):
     for i in np.flatnonzero(categorical):
         data[:, i], levels[i] = pd.factorize(frame.iloc[:, i])
     if numeric.any():
-        values = frame.iloc[:, numeric].to_numpy(dtype=float)
+        continuous = frame.iloc[:, numeric]
+        values = continuous.to_numpy(dtype=float)
         if not np.isfinite(values).all():
             raise ValueError("SMOTE requires finite numeric features.")
+        # Pandas promotes retained integers when it appends fractional rows.
+        # Compare as Python scalars so a float cast cannot hide a lost bit.
+        for i, dtype in enumerate(continuous.dtypes):
+            if dtype.kind in "iuO" and continuous.iloc[:, i].to_numpy(dtype=object).tolist() != values[:, i].tolist():
+                raise ValueError("SMOTE would lose numeric precision. Declare integer categories explicitly.")
         scaler = StandardScaler()
         data[:, numeric] = scaler.fit_transform(values)
 
@@ -70,7 +78,8 @@ def _augment(X, ids, quota, *, categorical, k_neighbors, random_state):
     extra = augmented[len(ids):]
     if numeric.any():
         extra[:, numeric] = scaler.inverse_transform(extra[:, numeric])
-    if not np.isfinite(extra).all() or not np.array_equal(np.bincount(labels), quota):
+    if (not np.isfinite(extra).all() or not np.array_equal(labels[:len(ids)], ids)
+            or not np.array_equal(np.bincount(labels), quota)):
         raise ValueError("Invalid synthetic rows or unexpected class counts.")
 
     synthetic = pd.DataFrame(extra, columns=frame.columns)
@@ -80,4 +89,8 @@ def _augment(X, ids, quota, *, categorical, k_neighbors, random_state):
             raise ValueError("SMOTE produced an invalid category.")
         synthetic[frame.columns[i]] = values.take(codes)
     result = pd.concat([frame, synthetic], ignore_index=True)
-    return (result if named else result.to_numpy()), labels
+    if named:
+        return result, labels
+    # A shared float dtype can silently merge large integer category IDs.
+    mixed = categorical.any() and numeric.any() and X.dtype.kind in "iuO"
+    return result.to_numpy(dtype=object if mixed else None), labels

@@ -13,13 +13,12 @@ from sklearn.utils.validation import check_is_fitted
 from .._sklearn import LatticeClassifier
 from .._sklearn._clone import _components, fresh_estimator
 from ..context._smote import _augment, _categorical_mask
-from ..context.balanced_context import BalancedContext, _support_rows, _training_labels
+from ..context.balanced_context import BalancedContext, _check_query, _probabilities, _support_rows, _training_labels
 from ..context.context import ContextBudgetClassifier
 from ..data._labels import label_vector
-from ..data._supervised import check_rows
 
 
-def _check_estimator(estimator, smote):
+def _check_estimator(estimator, *, synthetic_rows, context_size):
     if not callable(getattr(estimator, "predict_proba", None)):
         raise TypeError("Supply a cloneable classifier with predict_proba.")
     for part in _components(estimator):
@@ -28,7 +27,20 @@ def _check_estimator(estimator, smote):
             raise ValueError("A second sampler or prior correction would change the effective priors.")
         if params.get("class_weight") is not None:
             raise ValueError("Disable class weighting before prior correction.")
-        if smote and ("cv" in params or params.get("early_stopping") is True):
+        if not synthetic_rows:
+            continue
+        # Some boosters split off validation rows via n_iter_no_change,
+        # without exposing a separate early_stopping switch.
+        early = params.get("early_stopping", False)
+        if "early_stopping" not in params and "validation_fraction" in params:
+            early = params.get("n_iter_no_change") is not None
+        if early == "auto":
+            # sklearn enables automatic early stopping above 10,000 rows.
+            from sklearn.ensemble import HistGradientBoostingClassifier
+
+            if isinstance(part, HistGradientBoostingClassifier):
+                early = context_size > 10_000 and part.validation_fraction is not None
+        if "cv" in params or early or params.get("probability") is True or params.get("oob_score"):
             raise ValueError("Fit SMOTE inside each training fold, without internal validation.")
 
 
@@ -77,26 +89,36 @@ class PriorCorrectionClassifier(ClassifierMixin, BaseEstimator):
         labels = _training_labels(X, y)
         classes, ids, counts = np.unique(labels, return_inverse=True, return_counts=True)
         model = LatticeClassifier() if self.estimator is None else fresh_estimator(self.estimator)
-        _check_estimator(model, smote)
         rows, quota = policy._draw(ids, counts, synthesize=smote)
+        size = int(quota.sum())
+        synthetic = size - len(rows)
+        _check_estimator(model, synthetic_rows=synthetic, context_size=size)
         support = _support_rows(X, rows)
         categories = self.categorical_indices
         if categories is None:
             categories = getattr(model, "categorical_indices", None)
+        if (synthetic and categories is None and isinstance(model, LatticeClassifier)
+                and model._use_lattice_preprocessing()):
+            # Infer from real rows. Interpolation could turn a low-cardinality
+            # integer category into a continuous feature before the model sees it.
+            from .._sklearn.lattice_preprocessing.ensemble import LatticeEncoder
+
+            categories = LatticeEncoder().fit(support).category_indices_
         categorical = _categorical_mask(support, categories)
         if categorical is not None and isinstance(model, LatticeClassifier):
             model.set_params(categorical_indices=np.flatnonzero(categorical).tolist())
 
         sampled = ids[rows]
-        if smote:
+        if synthetic:
             support, sampled = _augment(
                 support, sampled, quota, categorical=categorical,
                 k_neighbors=self.k_neighbors, random_state=policy.random_state,
             )
         model.fit(support, classes[sampled])
-        used = getattr(model, "context_indices_", None)
-        if used is not None and not np.array_equal(used, np.arange(len(sampled))):
-            raise ValueError("The classifier changed the sampled context.")
+        for part in _components(model):
+            used = getattr(part, "context_indices_", None)
+            if used is not None and not np.array_equal(used, np.arange(len(sampled))):
+                raise ValueError("The classifier changed the sampled context.")
         fitted = label_vector(getattr(model, "classes_", None), name="fitted classes")
         if len(fitted) != len(classes) or set(fitted) != set(classes):
             raise ValueError("Fitted classes must match the training classes.")
@@ -107,27 +129,18 @@ class PriorCorrectionClassifier(ClassifierMixin, BaseEstimator):
         self.context_indices_ = rows
         self.n_synthetic_ = len(sampled) - len(rows)
         self.n_features_in_ = support.shape[1]
-        if hasattr(model, "feature_names_in_"):
-            self.feature_names_in_ = model.feature_names_in_
+        if hasattr(X, "columns"):
+            self.feature_names_in_ = X.columns.to_numpy(copy=True)
         self.estimator_ = model
         return self
 
     def predict_proba(self, X) -> np.ndarray:
         """Scale class probabilities by the training-to-context prior ratio."""
         check_is_fitted(self, "estimator_")
+        _check_query(self, X)
         if not np.array_equal(self.estimator_.classes_, self.classes_):
             raise ValueError("Classifier classes changed. Fit the wrapper again.")
-        raw = self.estimator_.predict_proba(X)
-        check_rows(X, raw)
-        if hasattr(raw, "columns"):
-            if not raw.columns.is_unique or set(raw.columns) != set(self.classes_):
-                raise ValueError("Probability columns must match the fitted classes.")
-            raw = raw.iloc[:, raw.columns.get_indexer(self.classes_)]
-        probabilities = np.asarray(raw, dtype=float)
-        if (np.ma.is_masked(raw) or probabilities.shape != (len(X), len(self.classes_))
-                or not np.isfinite(probabilities).all() or np.any(probabilities < 0)
-                or not np.allclose(probabilities.sum(axis=1), 1.0)):
-            raise ValueError("Expected finite, normalized probabilities in class order.")
+        probabilities = _probabilities(self.estimator_, X, self.classes_)
         adjusted = probabilities * (self.class_prior_ / self.context_prior_)
         return adjusted / adjusted.sum(axis=1, keepdims=True)
 

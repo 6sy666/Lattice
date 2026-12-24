@@ -10,7 +10,8 @@ from sklearn.utils.validation import check_consistent_length, check_is_fitted
 
 from .._sklearn import LatticeClassifier, LatticeRegressor
 from .._sklearn._clone import fresh_estimator
-from .balanced_context import BalancedContext, _support_rows
+from ..data._labels import label_vector
+from .balanced_context import BalancedContext, _check_query, _probabilities, _support_rows, _training_labels
 
 
 def select_context_indices(y, *, max_rows: int, stratify: bool = False, random_state=42) -> np.ndarray:
@@ -76,21 +77,30 @@ class _ContextBudgetEstimator(BaseEstimator):
     def _fit(self, X, y, default_estimator, *, stratify, balanced=False):
         check_consistent_length(X, y)
         n_subsets = self._validate_n_subsets()
-        indices = [
-            BalancedContext(self.max_rows, random_state=seed).fit(X, y).select()
-            if balanced else select_context_indices(y, max_rows=self.max_rows, stratify=stratify, random_state=seed)
-            for seed in self._subset_seeds(n_subsets)
-        ]
-        targets = np.asarray(y)
+        seeds = self._subset_seeds(n_subsets)
+        targets = _training_labels(X, y) if stratify else np.asarray(y)
+        classes = set(targets) if stratify else None
+        if balanced:
+            _, ids, counts = np.unique(targets, return_inverse=True, return_counts=True)
+            indices = [BalancedContext(self.max_rows, random_state=s)._draw(ids, counts)[0] for s in seeds]
+        else:
+            indices = [
+                select_context_indices(targets, max_rows=self.max_rows, stratify=stratify, random_state=s)
+                for s in seeds
+            ]
         estimators = []
         for subset in indices:
-            if balanced:
+            if stratify:
                 context = _support_rows(X, subset)
                 estimator = default_estimator() if self.estimator is None else fresh_estimator(self.estimator)
             else:
                 context = X.iloc[subset] if hasattr(X, "iloc") else np.asarray(X)[subset]
                 estimator = default_estimator() if self.estimator is None else clone(self.estimator)
             estimator.fit(context, targets[subset])
+            if stratify:
+                fitted = label_vector(getattr(estimator, "classes_", None), name="fitted classes")
+                if len(fitted) != len(classes) or set(fitted) != classes:
+                    raise ValueError("Fitted classes must match the training classes.")
             estimators.append(estimator)
         self.estimators_ = estimators
         self.context_indices_ = indices[0] if n_subsets == 1 else indices
@@ -140,33 +150,30 @@ class ContextBudgetClassifier(ClassifierMixin, _ContextBudgetEstimator):
         if not isinstance(self.sampling, str) or self.sampling not in ("stratified", "balanced"):
             raise ValueError('sampling must be "stratified" or "balanced".')
         self._fit(X, y, LatticeClassifier, stratify=True, balanced=self.sampling == "balanced")
-        self.classes_ = self.estimators_[0].classes_
+        self.classes_ = np.asarray(self.estimators_[0].classes_).copy()
+        self.n_features_in_ = np.shape(X)[1]
+        if hasattr(X, "columns"):
+            self.feature_names_in_ = X.columns.to_numpy(copy=True)
         return self
-
-    def _aligned_probabilities(self, estimator, probabilities):
-        classes = np.asarray(estimator.classes_)
-        if np.array_equal(classes, self.classes_):
-            return probabilities
-        lookup = {label: index for index, label in enumerate(self.classes_)}
-        aligned = np.zeros((len(probabilities), len(self.classes_)))
-        aligned[:, [lookup[label] for label in classes]] = probabilities
-        return aligned
 
     def predict_proba(self, X, **kwargs):
         check_is_fitted(self, "estimators_")
+        _check_query(self, X)
         total = None
         for estimator in self.estimators_:
-            aligned = self._aligned_probabilities(
-                estimator, estimator.predict_proba(X, **kwargs)
-            )
+            aligned = _probabilities(estimator, X, self.classes_, **kwargs)
             total = aligned if total is None else total + aligned
         return total / len(self.estimators_)
 
     def predict(self, X, **kwargs):
-        return self.classes_[self.predict_proba(X, **kwargs).argmax(axis=1)]
+        probabilities = self.predict_proba(X, **kwargs)
+        return self.classes_[probabilities.argmax(axis=1)]
 
     def decision_function(self, X, **kwargs):
         check_is_fitted(self, "estimators_")
+        _check_query(self, X)
+        if any(not np.array_equal(m.classes_, self.classes_) for m in self.estimators_):
+            raise ValueError("Decision scores require a shared class order.")
         scores = [np.asarray(estimator.decision_function(X, **kwargs)) for estimator in self.estimators_]
         return np.mean(scores, axis=0)
 

@@ -16,20 +16,57 @@ from ..data._supervised import check_rows, check_target_overlap
 
 
 def _training_labels(X, y):
-    check_rows(X, y)
+    check_rows(X, y, unique=True)
     check_target_overlap(X, y)
     if len(np.shape(X)) != 2 or not np.shape(X)[1]:
         raise ValueError("Supply a two-dimensional training table with at least one feature.")
     if hasattr(X, "columns") and not X.columns.is_unique:
         raise ValueError("Training feature names must be unique.")
-    if np.ma.is_masked(X) or np.ma.is_masked(y):
-        raise ValueError("Masked training data can hide features or labels.")
+    if np.ma.is_masked(X):
+        raise ValueError("Masked training features must not be used as observations.")
     labels = label_vector(y)
     if labels.dtype.kind in "fc" and not np.isfinite(labels).all():
         raise ValueError("Supply finite classification labels.")
     if len(unique_labels(labels)) < 2:
         raise ValueError("Classification needs at least two classes.")
     return labels
+
+
+def _check_query(model, X):
+    if np.ma.is_masked(X):
+        raise ValueError("Masked query features must not be used as observations.")
+    shape = np.shape(X)
+    if len(shape) != 2 or shape[1] != model.n_features_in_:
+        raise ValueError("Query features must match the training width.")
+    if hasattr(X, "columns") and hasattr(model, "feature_names_in_"):
+        if not np.array_equal(X.columns, model.feature_names_in_):
+            raise ValueError("Query columns must match training columns in order.")
+
+
+def _probabilities(estimator, X, classes, **kwargs):
+    """Check each prediction before any class weighting or averaging."""
+    fitted = label_vector(estimator.classes_, name="fitted classes")
+    if len(fitted) != len(classes) or set(fitted) != set(classes):
+        raise ValueError("Fitted classes must match the context.")
+    raw = estimator.predict_proba(X, **kwargs)
+    check_rows(X, raw, unique=True)
+    if np.ma.is_masked(raw) or np.iscomplexobj(raw):
+        raise ValueError("Expected observed, real probabilities.")
+    if hasattr(raw, "columns"):
+        if not raw.columns.is_unique or set(raw.columns) != set(classes):
+            raise ValueError("Probability columns must match the fitted classes.")
+        order = raw.columns.get_indexer(classes)
+        if (order < 0).any():
+            raise ValueError("Probability columns must match the fitted class types.")
+        raw = raw.iloc[:, order]
+    values = np.asarray(raw, dtype=float)
+    if (values.shape != (len(X), len(classes)) or not np.isfinite(values).all()
+            or np.any((values < 0) | (values > 1)) or not np.allclose(values.sum(axis=1), 1.0)):
+        raise ValueError("Expected finite, normalized probabilities in class order.")
+    if hasattr(raw, "columns") or np.array_equal(fitted, classes):
+        return values
+    positions = {label: i for i, label in enumerate(fitted)}
+    return values[:, [positions[label] for label in classes]]
 
 
 def _support_rows(X, rows):

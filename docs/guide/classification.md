@@ -130,6 +130,11 @@ correcting probabilities, use `ContextBudgetClassifier` from
 `lattice.context.context` with `sampling="balanced"`. Its default remains
 `sampling="stratified"`.
 
+Use unique row IDs in matching order when pairing indexed features,
+labels and group identifiers. Use a separate group vector for repeated
+observations of the same entity. Keep named feature columns in training
+order at prediction time. Arrays are positional.
+
 For each class the wrapper multiplies its predicted probability by
 `class_prior_ / context_prior_` and normalizes each row. Both proportions
 come from the training fold in fitted class order. The correction assumes
@@ -145,13 +150,17 @@ Install `pip install 'hachure-lattice[smote]'` and pass
 classes within the same budget. Synthetic rows replace surplus majority
 rows, even when the budget covers the original table. `context_indices_`
 lists retained real rows and `n_synthetic_` counts appended rows. Each
-class that needs synthetic rows requires at least two real examples.
-The neighbor count is capped at the smallest such class size minus one.
+class that needs synthetic rows requires at least two real examples in
+the current training fold. The neighbor count is capped at the smallest
+such class size minus one. If a group split leaves a singleton, use real
+rows only or choose a group-preserving split with enough training examples.
 
 The sampler uses SMOTE for numeric tables, SMOTENC for mixed features and
-SMOTEN for categorical tables. Declare integer-coded categories with
-`categorical_indices` (zero-based positions). Numeric columns are scaled
-on the retained rows for neighbor search. Interpolation can produce
+SMOTEN for categorical tables. With native Lattice preprocessing, the
+wrapper infers category positions from the retained real rows before
+synthesis. Declare integer-coded categories with `categorical_indices`
+(zero-based positions), especially with other estimators. Numeric columns
+are scaled on the retained rows for neighbor search. Interpolation can produce
 fractional values and change within-class distributions, which prior
 correction cannot undo.
 
@@ -160,6 +169,9 @@ Fit imputation inside each training fold before synthesis. Pass the whole
 wrapper to `oof_predict` or an outer validation loop. Never resample before
 splitting or use an internal validation split after synthesis. Avoid
 additional samplers, class weighting and repeated prior correction.
+The wrapper checks common validation and out-of-bag settings. Check any
+custom estimator for hidden splits or sampling. For calibration, wrap
+the entire classifier so that each calibration fold gets its own context.
 
 The design follows [TabKit's imbalanced classification tools](https://github.com/LAMDA-Tabular/TabKit/blob/728c8180d57bb0fc22886045f31a03d593eb3739/docs/extensions/imbalanced-classification.md)
 and [TabPFN's prior adjustment](https://github.com/PriorLabs/TabPFN/blob/711dba400013ee4e4a8f5e850c4399f7191882e8/src/tabpfn/downsample_correction.py).

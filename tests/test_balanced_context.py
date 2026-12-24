@@ -88,3 +88,65 @@ def test_context_classifier_preserves_default_and_supports_multiple_draws():
         model.predict_proba(X)
     reg = ContextBudgetRegressor(DummyRegressor(), max_rows=10).fit(X, y)
     np.testing.assert_array_equal(reg.context_indices_, select_context_indices(y, max_rows=10))
+
+
+@pytest.mark.parametrize("defect", ["broadcast", "not_normalized", "nonfinite", "complex", "wrong_index"])
+def test_balanced_member_probabilities_are_checked_before_averaging(defect):
+    class Malformed(DummyClassifier):
+        def predict_proba(self, X):
+            return {
+                "broadcast": [[.5, .5]],
+                "not_normalized": [[.1, .4]] * len(X),
+                "nonfinite": [[np.nan, .5]] * len(X),
+                "complex": np.full((len(X), 2), .5 + 1j),
+                "wrong_index": pd.DataFrame([[.3, .7]] * len(X), index=X.index[::-1]),
+            }[defect]
+
+    X = pd.DataFrame({"x": np.arange(12)})
+    model = ContextBudgetClassifier(Malformed(), sampling="balanced", n_subsets=2)
+    model.fit(X, [0] * 8 + [1] * 4)
+    with pytest.raises(ValueError):
+        model.predict_proba(X.iloc[:3])
+
+
+def test_align_member_probability_columns_by_label():
+    class Reversed(DummyClassifier):
+        def predict_proba(self, X):
+            return pd.DataFrame({"a": [.9] * len(X), "b": [.1] * len(X)}, index=X.index)[["b", "a"]]
+
+    X = pd.DataFrame({"x": np.arange(12)})
+    model = ContextBudgetClassifier(Reversed(), sampling="balanced").fit(X, list("a" * 8 + "b" * 4))
+    np.testing.assert_allclose(model.predict_proba(X.iloc[:1]), [[.9, .1]])
+    assert model.predict(X.iloc[:1])[0] == "a"
+
+
+@pytest.mark.parametrize("table", [
+    np.empty((4, 0)), np.arange(4), np.ones((4, 1, 1)),
+    pd.DataFrame(np.ones((4, 2)), columns=["a", "a"]),
+])
+def test_invalid_feature_table(table):
+    with pytest.raises(ValueError):
+        BalancedContext(2).fit(table, [0, 0, 1, 1])
+
+
+def test_member_class_order_and_scores():
+    class Scores(DummyClassifier):
+        def predict_proba(self, X):
+            p = np.where(self.classes_ == 1, .8, .2)
+            return np.tile(p, (len(X), 1))
+
+        def decision_function(self, X):
+            return np.ones(len(X))
+
+    X = [[i] for i in range(8)]
+    model = ContextBudgetClassifier(Scores(), sampling="balanced", max_rows=4, n_subsets=2)
+    model.fit(X, [0] * 6 + [1, 1])
+    np.testing.assert_array_equal(model.decision_function(X[:2]), [1, 1])
+    member = model.estimators_[1]
+    member.classes_ = member.classes_[::-1]
+    np.testing.assert_allclose(model.predict_proba(X[:1]), [[.2, .8]])
+    with pytest.raises(ValueError, match="class order"):
+        model.decision_function(X)
+    member.classes_ = np.array([1, 2])
+    with pytest.raises(ValueError, match="classes"):
+        model.predict_proba(X)

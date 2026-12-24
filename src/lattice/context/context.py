@@ -9,6 +9,8 @@ from sklearn.utils.multiclass import unique_labels
 from sklearn.utils.validation import check_consistent_length, check_is_fitted
 
 from .._sklearn import LatticeClassifier, LatticeRegressor
+from .._sklearn._clone import fresh_estimator
+from .balanced_context import BalancedContext, _support_rows
 
 
 def select_context_indices(y, *, max_rows: int, stratify: bool = False, random_state=42) -> np.ndarray:
@@ -71,20 +73,23 @@ class _ContextBudgetEstimator(BaseEstimator):
         rng = check_random_state(self.random_state)
         return rng.randint(0, 2**31 - 1, n_subsets).tolist()
 
-    def _fit(self, X, y, default_estimator, *, stratify):
+    def _fit(self, X, y, default_estimator, *, stratify, balanced=False):
         check_consistent_length(X, y)
         n_subsets = self._validate_n_subsets()
         indices = [
-            select_context_indices(
-                y, max_rows=self.max_rows, stratify=stratify, random_state=seed
-            )
+            BalancedContext(self.max_rows, random_state=seed).fit(X, y).select()
+            if balanced else select_context_indices(y, max_rows=self.max_rows, stratify=stratify, random_state=seed)
             for seed in self._subset_seeds(n_subsets)
         ]
         targets = np.asarray(y)
         estimators = []
         for subset in indices:
-            context = X.iloc[subset] if hasattr(X, "iloc") else np.asarray(X)[subset]
-            estimator = default_estimator() if self.estimator is None else clone(self.estimator)
+            if balanced:
+                context = _support_rows(X, subset)
+                estimator = default_estimator() if self.estimator is None else fresh_estimator(self.estimator)
+            else:
+                context = X.iloc[subset] if hasattr(X, "iloc") else np.asarray(X)[subset]
+                estimator = default_estimator() if self.estimator is None else clone(self.estimator)
             estimator.fit(context, targets[subset])
             estimators.append(estimator)
         self.estimators_ = estimators
@@ -104,7 +109,11 @@ class _ContextBudgetEstimator(BaseEstimator):
 
 
 class ContextBudgetClassifier(ClassifierMixin, _ContextBudgetEstimator):
-    """Apply a fixed, class-stratified row budget to a Lattice classifier.
+    """Apply a fixed row budget to a Lattice classifier.
+
+    The default stratified draw preserves class proportions approximately.
+    Set sampling="balanced" to share the budget evenly across classes.
+    Both modes use real rows only and return uncorrected probabilities.
 
     ``n_subsets`` fits one classifier per independent budget draw and averages
     their probabilities, so the ensemble covers ``n_subsets`` times more
@@ -116,9 +125,21 @@ class ContextBudgetClassifier(ClassifierMixin, _ContextBudgetEstimator):
     four times the rows of one subset of eight members.
     """
 
+    def __init__(
+        self, estimator=None, *, max_rows: int = 512, random_state=42,
+        n_subsets: int = 1, sampling="stratified",
+    ):
+        super().__init__(estimator, max_rows=max_rows, random_state=random_state, n_subsets=n_subsets)
+        self.sampling = sampling
+
     def fit(self, X, y):
         """Fit a cloned classifier on the selected training rows."""
-        self._fit(X, y, LatticeClassifier, stratify=True)
+        # A rejected training fold must not expose an earlier fit.
+        for name in ("estimators_", "classes_", "context_indices_", "n_features_in_", "feature_names_in_"):
+            self.__dict__.pop(name, None)
+        if not isinstance(self.sampling, str) or self.sampling not in ("stratified", "balanced"):
+            raise ValueError('sampling must be "stratified" or "balanced".')
+        self._fit(X, y, LatticeClassifier, stratify=True, balanced=self.sampling == "balanced")
         self.classes_ = self.estimators_[0].classes_
         return self
 
